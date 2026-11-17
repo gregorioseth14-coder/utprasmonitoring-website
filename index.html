@@ -1721,7 +1721,7 @@
                            autocomplete="off" placeholder="e.g., EMP-001">
                     <datalist id="employeeIdSuggestions"></datalist>
                     <p id="employeeAutofillStatus" class="autofill-status">
-                        Enter or select an existing Employee ID to automatically fill the employee profile. The qualification and TMC/NC/NTTC fields will be left blank for the new entry.
+                        Enter or select an existing Employee ID to automatically fill the employee profile. For returning employees, the saved TMC number, issued date, and validity/expiry date will also be reused automatically. Qualification, NC, and NTTC fields will stay blank for the new entry.
                     </p>
                 </div>
                 <div>
@@ -2322,10 +2322,10 @@
                     badge.className = 'role-badge role-badge-viewer';
                 }
                 if (title) title.textContent = 'Public user access';
-                if (description) description.textContent = 'You may submit employee data, edit only the records submitted from this browser, and view dashboards. Deletion and qualification management are restricted to the administrator.';
+                if (description) description.textContent = 'You may submit employee data, edit or delete only the records submitted from this browser, and view dashboards. Qualification management is restricted to the administrator.';
                 if (notice) {
                     notice.className = 'employee-mode-notice';
-                    notice.textContent = 'For a returning employee, enter the same Employee ID to auto-fill the profile, then select another qualification and enter the new TMC/NC/NTTC details. You may edit records submitted from this browser. Only the administrator can delete saved records.';
+                    notice.textContent = 'For a returning employee, enter the same Employee ID to auto-fill the profile and the latest saved TM Certificate (TMC) details. Then select another qualification and enter only the new NC and NTTC details. You may edit or delete records submitted from this browser; the administrator retains full access.';
                 }
                 if (saveButton && !employeeSaveInProgress) saveButton.textContent = editingEmployeeId ? 'Update Employee Record' : 'Submit Employee Data';
                 const addQualificationSection = document.getElementById('newQualificationSection');
@@ -3708,9 +3708,33 @@ Collection layout: ${layoutLabel}`
                 })[0] || null;
         }
 
-        function clearCredentialFieldsForNewQualification() {
-            ['tmcNumber', 'tmcIssuedDate', 'tmcExpiryDate',
-             'ncNumber', 'ncIssuedDate', 'ncExpiryDate',
+        /**
+         * Finds the most recent saved TM Certificate (TMC) details for a returning employee.
+         * TMC is treated as an employee-level credential, so it can be reused when the
+         * same employee submits another qualification. NC and NTTC remain qualification-specific.
+         */
+        function findLatestEmployeeTmcCredentials(employeeId) {
+            const normalizedId = normalizeEmployeeId(employeeId);
+            if (!normalizedId) return null;
+
+            return allEmployees
+                .filter(employee => {
+                    if (normalizeEmployeeId(employee.employeeId) !== normalizedId) return false;
+                    return Boolean(
+                        String(employee.tmcNumber || '').trim() ||
+                        String(employee.tmcIssuedDate || '').trim() ||
+                        String(employee.tmcExpiryDate || '').trim()
+                    );
+                })
+                .sort((a, b) => {
+                    const dateA = new Date(a.createdAt || 0).getTime();
+                    const dateB = new Date(b.createdAt || 0).getTime();
+                    return dateB - dateA;
+                })[0] || null;
+        }
+
+        function clearQualificationSpecificCredentials() {
+            ['ncNumber', 'ncIssuedDate', 'ncExpiryDate',
              'nttcNumber', 'nttcIssuedDate', 'nttcExpiryDate']
                 .forEach(id => {
                     const element = document.getElementById(id);
@@ -3720,6 +3744,26 @@ Collection layout: ${layoutLabel}`
             const nttcNaCheckbox = document.getElementById('nttcNaCheckbox');
             if (nttcNaCheckbox) nttcNaCheckbox.checked = false;
             handleNttcNaCheckboxChange();
+        }
+
+        function fillReusableTmcCredentials(employeeId) {
+            const tmcRecord = findLatestEmployeeTmcCredentials(employeeId);
+            const setValue = (id, value) => {
+                const element = document.getElementById(id);
+                if (element) element.value = value ?? '';
+            };
+
+            if (!tmcRecord) {
+                setValue('tmcNumber', '');
+                setValue('tmcIssuedDate', '');
+                setValue('tmcExpiryDate', '');
+                return false;
+            }
+
+            setValue('tmcNumber', tmcRecord.tmcNumber || '');
+            setValue('tmcIssuedDate', tmcRecord.tmcIssuedDate || '');
+            setValue('tmcExpiryDate', tmcRecord.tmcExpiryDate || '');
+            return true;
         }
 
         function fillEmployeeProfileFromExisting(employee) {
@@ -3751,17 +3795,21 @@ Collection layout: ${layoutLabel}`
             toggleOfficialDesignationVisibility();
 
             // A returning employee is adding another qualification record.
-            // Do not copy the previous qualification or credential data. The employee
-            // must select the new qualification and enter its own TMC/NC/NTTC details.
+            // Reuse the employee's latest saved TM Certificate (TMC), because it is
+            // employee-level information. Qualification, NC, and NTTC remain specific
+            // to the new qualification and therefore start blank.
             const qualificationSelect = document.getElementById('qualification');
             if (qualificationSelect) qualificationSelect.value = '';
             toggleCertificationFieldsVisibility('');
             updateQualificationTabsVisibility();
-            clearCredentialFieldsForNewQualification();
+            clearQualificationSpecificCredentials();
+            const reusedTmc = fillReusableTmcCredentials(employee.employeeId);
 
             lastAutofilledEmployeeId = normalizeEmployeeId(employee.employeeId);
             setEmployeeAutofillStatus(
-                `Profile found for ${employee.employeeName || employee.employeeId}. Personal and employment details were filled automatically. Select the new qualification and enter its TMC/NC/NTTC information.`,
+                reusedTmc
+                    ? `Profile found for ${employee.employeeName || employee.employeeId}. Personal/employment details and the saved TM Certificate (TMC) details were filled automatically. Select the new qualification, then enter only the new NC and NTTC details.`
+                    : `Profile found for ${employee.employeeName || employee.employeeId}. Personal and employment details were filled automatically. No previous TM Certificate (TMC) was found, so enter it once together with the new qualification, NC, and NTTC details.`,
                 'success'
             );
             return true;
@@ -3776,7 +3824,7 @@ Collection layout: ${layoutLabel}`
             if (!enteredId) {
                 lastAutofilledEmployeeId = '';
                 setEmployeeAutofillStatus(
-                    'Enter or select an existing Employee ID to automatically fill the employee profile. The qualification and TMC/NC/NTTC fields will be left blank for the new entry.'
+                    'Enter or select an existing Employee ID to automatically fill the employee profile. Saved TMC details will be reused automatically; Qualification, NC, and NTTC will stay blank for the new entry.'
                 );
                 return false;
             }
@@ -3930,7 +3978,7 @@ Collection layout: ${layoutLabel}`
             editingEmployeeOwnerId = null;
             lastAutofilledEmployeeId = '';
             setEmployeeAutofillStatus(
-                'Enter or select an existing Employee ID to automatically fill the employee profile. The qualification and TMC/NC/NTTC fields will be left blank for the new entry.'
+                'Enter or select an existing Employee ID to automatically fill the employee profile. Saved TMC details will be reused automatically; Qualification, NC, and NTTC will stay blank for the new entry.'
             );
             setEmployeeSaveBusy(false);
             document.getElementById('cancelEditBtn').style.display = 'none';
