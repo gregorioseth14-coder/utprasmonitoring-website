@@ -369,6 +369,67 @@
             border-radius: 8px;
         }
 
+        /* Employee Records: freeze the header row and the first three columns (No., Employee ID, Name). */
+        #employeeTable {
+            border-collapse: separate;
+            border-spacing: 0;
+            min-width: 2500px;
+        }
+
+        #employeeTable thead th {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            background: #e9ecef;
+            box-shadow: 0 2px 0 rgba(148, 163, 184, 0.55);
+        }
+
+        #employeeTable th:nth-child(1),
+        #employeeTable td:nth-child(1) {
+            position: sticky;
+            left: 0;
+            width: 64px;
+            min-width: 64px;
+            max-width: 64px;
+        }
+
+        #employeeTable th:nth-child(2),
+        #employeeTable td:nth-child(2) {
+            position: sticky;
+            left: 64px;
+            width: 135px;
+            min-width: 135px;
+            max-width: 135px;
+        }
+
+        #employeeTable th:nth-child(3),
+        #employeeTable td:nth-child(3) {
+            position: sticky;
+            left: 199px;
+            width: 210px;
+            min-width: 210px;
+            max-width: 210px;
+            box-shadow: 4px 0 8px -6px rgba(15, 23, 42, 0.6);
+        }
+
+        #employeeTable tbody td:nth-child(-n+3) {
+            z-index: 8;
+            background: #ffffff;
+        }
+
+        #employeeTable tbody tr:nth-child(even) td:nth-child(-n+3) {
+            background: #f8f9fa;
+        }
+
+        #employeeTable tbody tr:hover td:nth-child(-n+3) {
+            background: #e2e6ea;
+        }
+
+        #employeeTable thead th:nth-child(-n+3) {
+            z-index: 30;
+            background: #dbeafe;
+        }
+
         /* Styles for the qualification input group within the form grid */
         .qualification-input-group {
             display: flex;
@@ -1729,16 +1790,19 @@
                     <input type="text" id="employeeName" placeholder="e.g., Juan Dela Cruz">
                 </div>
                 <div>
-                    <label for="position">Position</label>
-                    <input type="text" id="position" placeholder="e.g., Instructor I">
-                </div>
-                <div>
                     <label for="department">Department</label>
                     <select id="department" required>
                         <option value="">-- Select Department --</option>
                         <option value="Instructional Department">Instructional Department</option>
                         <option value="Administrative Department">Administrative Department</option>
                     </select>
+                </div>
+                <div>
+                    <label for="position">Position</label>
+                    <select id="position" required disabled>
+                        <option value="">-- Select Department First --</option>
+                    </select>
+                    <p id="positionHelpText" class="autofill-status">Select the Department first to display only the positions assigned to that department.</p>
                 </div>
                 <div>
                     <label for="appointmentNature">Nature of Appointment</label>
@@ -2659,7 +2723,6 @@ Collection layout: ${layoutLabel}`
         const employeeFieldNormalizers = Object.freeze({
             employeeId: toUppercaseCode,
             employeeName: toEmployeeProperCase,
-            position: toEmployeeProperCase,
             appointmentNature: toEmployeeProperCase,
             address: toEmployeeProperCase,
             emailAddress: toLowercaseEmail,
@@ -3639,6 +3702,76 @@ Collection layout: ${layoutLabel}`
             return String(value || '').trim().toLowerCase();
         }
 
+        const POSITIONS_BY_DEPARTMENT = Object.freeze({
+            'Instructional Department': [
+                'Vocational Instruction Supervisor',
+                'Associate Professor II',
+                'Assistant Professor IV',
+                'Assistant Professor III',
+                'Assistant Professor I',
+                'Instructor III',
+                'Instructor II',
+                'Instructor I',
+                'On-Call Trainer',
+                'DMET Instructor',
+                'PE Instructor'
+            ],
+            'Administrative Department': [
+                'Administrative Officer IV',
+                'Administrative Officer III',
+                'Administrative Officer I',
+                'Nurse II/Designated-Registrar',
+                'School Librarian',
+                'Administrative Aide III',
+                'Administrative Aide I',
+                'Watchman II',
+                'Security Guard I'
+            ]
+        });
+
+        function updatePositionOptions(department, selectedPosition = '') {
+            const positionSelect = document.getElementById('position');
+            const helpText = document.getElementById('positionHelpText');
+            if (!positionSelect) return;
+
+            const departmentValue = String(department || '').trim();
+            const selectedValue = String(selectedPosition || '').trim();
+            const choices = POSITIONS_BY_DEPARTMENT[departmentValue] || [];
+
+            positionSelect.innerHTML = '';
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = departmentValue
+                ? '-- Select Position --'
+                : '-- Select Department First --';
+            positionSelect.appendChild(placeholder);
+
+            choices.forEach(position => {
+                const option = document.createElement('option');
+                option.value = position;
+                option.textContent = position;
+                positionSelect.appendChild(option);
+            });
+
+            // Preserve a legacy position when editing/autofilling an older record.
+            if (selectedValue && !choices.includes(selectedValue)) {
+                const legacyOption = document.createElement('option');
+                legacyOption.value = selectedValue;
+                legacyOption.textContent = `${selectedValue} (existing record)`;
+                legacyOption.dataset.existingValue = 'true';
+                positionSelect.appendChild(legacyOption);
+            }
+
+            positionSelect.disabled = !departmentValue && !selectedValue;
+            positionSelect.value = selectedValue || '';
+
+            if (helpText) {
+                helpText.textContent = departmentValue
+                    ? `Showing positions under ${departmentValue}.`
+                    : 'Select the Department first to display only the positions assigned to that department.';
+            }
+        }
+
         function setEmployeeAutofillStatus(message, state = '') {
             const status = document.getElementById('employeeAutofillStatus');
             if (!status) return;
@@ -3775,8 +3908,8 @@ Collection layout: ${layoutLabel}`
             };
 
             setValue('employeeName', employee.employeeName);
-            setValue('position', employee.position);
             setSelectValuePreservingExisting('department', employee.department);
+            updatePositionOptions(employee.department, employee.position);
             setValue('appointmentNature', employee.appointmentNature);
             setSelectValuePreservingExisting('educationAttainment', employee.educationAttainment);
             setValue('yearsTeaching', employee.yearsTeaching ?? '');
@@ -3949,8 +4082,8 @@ Collection layout: ${layoutLabel}`
         function clearEmployeeForm() {
             document.getElementById('employeeId').value = '';
             document.getElementById('employeeName').value = '';
-            document.getElementById('position').value = '';
             document.getElementById('department').value = '';
+            updatePositionOptions('', '');
             document.getElementById('appointmentNature').value = '';
             document.getElementById('educationAttainment').value = '';
             document.getElementById('yearsTeaching').value = '';
@@ -4011,8 +4144,8 @@ Collection layout: ${layoutLabel}`
             if (employeeToEdit) {
                 document.getElementById('employeeId').value = employeeToEdit.employeeId || '';
                 document.getElementById('employeeName').value = employeeToEdit.employeeName || '';
-                document.getElementById('position').value = employeeToEdit.position || '';
                 setSelectValuePreservingExisting('department', employeeToEdit.department || '');
+                updatePositionOptions(employeeToEdit.department || '', employeeToEdit.position || '');
                 document.getElementById('appointmentNature').value = employeeToEdit.appointmentNature || '';
                 setSelectValuePreservingExisting('educationAttainment', employeeToEdit.educationAttainment || '');
                 document.getElementById('yearsTeaching').value = employeeToEdit.yearsTeaching || '';
@@ -4087,8 +4220,8 @@ Collection layout: ${layoutLabel}`
 
             const employeeId = toUppercaseCode(document.getElementById('employeeId').value);
             const employeeName = toEmployeeProperCase(document.getElementById('employeeName').value);
-            const position = toEmployeeProperCase(document.getElementById('position').value);
             const department = document.getElementById('department').value.trim();
+            const position = document.getElementById('position').value.trim();
             const appointmentNature = toEmployeeProperCase(document.getElementById('appointmentNature').value);
             const educationAttainment = document.getElementById('educationAttainment').value.trim();
             const yearsTeaching = parseInt(document.getElementById('yearsTeaching').value, 10) || 0;
@@ -4765,6 +4898,7 @@ Collection layout: ${layoutLabel}`
             const nttcNa = document.getElementById('nttcNaCheckbox');
             const markAsOfficial = document.getElementById('markAsOfficial');
             const employeeIdInput = document.getElementById('employeeId');
+            const departmentSelect = document.getElementById('department');
 
             // Automatically correct capitalization when the user leaves a field.
             Object.entries(employeeFieldNormalizers).forEach(([fieldId, normalizer]) => {
@@ -4789,6 +4923,10 @@ Collection layout: ${layoutLabel}`
             employeeIdInput?.addEventListener('change', () => tryAutofillEmployeeProfile({ force: true }));
             employeeIdInput?.addEventListener('blur', () => tryAutofillEmployeeProfile());
 
+            departmentSelect?.addEventListener('change', (event) => {
+                updatePositionOptions(event.target.value, '');
+            });
+
             qualification?.addEventListener('change', (event) => {
                 toggleCertificationFieldsVisibility(event.target.value);
                 updateQualificationTabsVisibility();
@@ -4799,6 +4937,7 @@ Collection layout: ${layoutLabel}`
             nttcNa?.addEventListener('change', handleNttcNaCheckboxChange);
             markAsOfficial?.addEventListener('change', toggleOfficialDesignationVisibility);
 
+            updatePositionOptions(document.getElementById('department')?.value || '', document.getElementById('position')?.value || '');
             toggleCertificationFieldsVisibility('');
             handleNttcNaCheckboxChange();
             toggleOfficialDesignationVisibility();
